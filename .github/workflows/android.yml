@@ -1,6 +1,8 @@
 name: Android CI
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:  # 手动触发
     inputs:
       publish_release:
@@ -116,18 +118,18 @@ jobs:
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
     - name: Build with Gradle
-      run: ./gradlew assembleScrcpyRelease
+      run: ./gradlew assembleScrcpyDebug
       env:
         SIGNING_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
         SIGNING_KEY_ALIAS: ${{ secrets.ALIAS }}
         SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
-    - name: Upload Signed Release APK
+    - name: Upload Debug APK
       uses: actions/upload-artifact@v4
       with:
-        name: ScrcpyForAndroid-signed-release
+        name: ScrcpyForAndroid-debug
         path: |
-          app/build/outputs/apk/scrcpy/release/*.apk
+          app/build/outputs/apk/scrcpy/debug/*.apk
         retention-days: 90  # Sets the artifact retention period to 90 days.
 
     - name: Generate release notes
@@ -222,7 +224,7 @@ jobs:
         PRERELEASE: ${{ steps.release.outputs.prerelease }}
       run: |
         set -euo pipefail
-        APK=$(find app/build/outputs/apk/scrcpy/release -maxdepth 1 -name '*.apk' -print -quit)
+        APK=$(find app/build/outputs/apk/scrcpy/debug -maxdepth 1 -name '*.apk' -print -quit)
         if [ -z "$APK" ]; then
           echo "未找到 APK，构建可能失败" >&2
           exit 1
