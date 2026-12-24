@@ -97,6 +97,18 @@
             android:textColor="@android:color/white"
             android:textSize="24sp" />
 
+        <Button
+            android:id="@+id/screen_power_button"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="50dp"
+            android:layout_weight="1"
+            android:background="@drawable/btn_selector"
+            android:text="@string/screen_off_label"
+            android:textAlignment="center"
+            android:textColor="@android:color/white"
+            android:textSize="14sp" />
+
     </LinearLayout>
 
 </LinearLayout>

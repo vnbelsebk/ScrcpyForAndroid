@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="switch_screen_off_on_connect">Tắt màn hình máy bị điều khiển khi kết nối</string>
+    <string name="screen_off_label">Tắt màn hình</string>
+    <string name="screen_on_label">Bật màn hình</string>
+</resources>

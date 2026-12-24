@@ -63,6 +63,12 @@ public class Scrcpy extends Service {
     private DataInputStream socketInputStream = null;
     private DataOutputStream socketOutputStream = null;
 
+    // Guards every write to the socket output stream: the loop thread writes
+    // control events while UI/other threads may write command packets.
+    private final Object writeLock = new Object();
+    // True while the remote (device B) physical screen is turned off by us
+    private final AtomicBoolean displayOff = new AtomicBoolean(false);
+
     @Override
     public IBinder onBind(Intent intent) {
         return mBinder;
@@ -167,6 +173,11 @@ public class Scrcpy extends Service {
     }
 
     public void StopService() {
+        // Best effort: turn the remote screen back on before tearing down,
+        // so device B never stays dark after the session ends.
+        if (displayOff.get()) {
+            setDisplayPower(true);
+        }
         LetServceRunning.set(false);
         if (videoDecoder != null) {
             videoDecoder.stop();
@@ -433,6 +444,8 @@ public class Scrcpy extends Service {
                 }
                 socketInputStream = null;
                 socketOutputStream = null;
+                // The server restores the remote screen when the socket closes
+                displayOff.set(false);
                 // 清除事件队列
                 event.clear();
 
@@ -448,10 +461,39 @@ public class Scrcpy extends Service {
      */
     public boolean requestNewKeyFrame() throws IOException {
         if (LetServceRunning.get() && socketOutputStream != null) {
-            socketOutputStream.write(CommandPacket.toArray(MediaPacket.Type.COMMAND, CommandPacket.CmdType.VIDEO_NEW_KEY_FRAME, new byte[0]));
+            synchronized (writeLock) {
+                socketOutputStream.write(CommandPacket.toArray(MediaPacket.Type.COMMAND, CommandPacket.CmdType.VIDEO_NEW_KEY_FRAME, new byte[0]));
+                socketOutputStream.flush();
+            }
             return true;
         }
         return false;
+    }
+
+    /**
+     * Turn the remote (device B) physical screen on/off while mirroring and
+     * control keep running. Best effort: returns false if not connected.
+     */
+    public boolean setDisplayPower(boolean on) {
+        if (!LetServceRunning.get() || socketOutputStream == null) {
+            return false;
+        }
+        try {
+            synchronized (writeLock) {
+                socketOutputStream.write(CommandPacket.toArray(MediaPacket.Type.COMMAND,
+                        CommandPacket.CmdType.SET_DISPLAY_POWER, new byte[]{(byte) (on ? 1 : 0)}));
+                socketOutputStream.flush();
+            }
+            displayOff.set(!on);
+            return true;
+        } catch (IOException e) {
+            Log.e("Scrcpy", "setDisplayPower failed: " + e.getMessage());
+            return false;
+        }
+    }
+
+    public boolean isDisplayOff() {
+        return displayOff.get();
     }
 
     private void loop(DataInputStream dataInputStream, DataOutputStream dataOutputStream, int delay) throws InterruptedException {
@@ -480,7 +522,9 @@ public class Scrcpy extends Service {
                     waitEvent = false;
                     try {
                         byte[] data = ControlPacket.toArray(MediaPacket.Type.CONTROL, sendevent);
-                        dataOutputStream.write(data);
+                        synchronized (writeLock) {
+                            dataOutputStream.write(data);
+                        }
                     } catch (IOException e) {
                         e.printStackTrace();
                         if (serviceCallbacks != null) {
@@ -495,7 +539,9 @@ public class Scrcpy extends Service {
                     }
                 }
                 if (drained > 0) {
-                    dataOutputStream.flush();
+                    synchronized (writeLock) {
+                        dataOutputStream.flush();
+                    }
                 }
 
                 if (dataInputStream.available() > 0) {

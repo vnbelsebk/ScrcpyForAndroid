@@ -104,6 +104,10 @@ public class MainActivity extends Activity implements Scrcpy.ServiceCallbacks, S
     private Surface surface;
     private SurfaceHolder.Callback surfaceCallback;
     private Scrcpy scrcpy;
+    // True while the remote (device B) physical screen is turned off by us
+    private boolean remoteScreenOff = false;
+    // Ensures the auto-off-on-connect option fires only once per session
+    private boolean autoScreenOffApplied = false;
     private long timestamp = 0;
     private OnBackInvokedCallback backInvokedCallback;
 
@@ -205,6 +209,8 @@ public class MainActivity extends Activity implements Scrcpy.ServiceCallbacks, S
         if (scrcpy != null) {
             scrcpy.StopService();
         }
+        remoteScreenOff = false;
+        autoScreenOffApplied = false;
         if (usbAdb != null) {
             usbAdb.close();
             usbAdb = null;
@@ -561,6 +567,7 @@ public class MainActivity extends Activity implements Scrcpy.ServiceCallbacks, S
         Switch aSwitch0 = findViewById(R.id.switch0);
         Switch aSwitch1 = findViewById(R.id.switch1);
         Switch audioForwardSwitch = findViewById(R.id.switch_audio_enable);
+        Switch screenOffSwitch = findViewById(R.id.switch_screen_off_on_connect);
         String historySpServerAdr = PreUtils.get(context, Constant.CONTROL_REMOTE_ADDR, "");
         if (TextUtils.isEmpty(historySpServerAdr)) {
             String[] historyList = getHistoryList();
@@ -578,6 +585,7 @@ public class MainActivity extends Activity implements Scrcpy.ServiceCallbacks, S
         aSwitch0.setChecked(PreUtils.get(context, Constant.CONTROL_NO, false));
         aSwitch1.setChecked(PreUtils.get(context, Constant.CONTROL_NAV, false));
         audioForwardSwitch.setChecked(PreUtils.get(context, Constant.AUDIO_FORWARD, true));
+        screenOffSwitch.setChecked(PreUtils.get(context, Constant.TURN_SCREEN_OFF_ON_CONNECT, false));
 
         setSpinner(R.array.options_bitrate_keys, R.id.spinner_video_bitrate, Constant.PREFERENCE_SPINNER_BITRATE);
         setSpinner(R.array.options_codec_keys, R.id.spinner_video_codec, Constant.PREFERENCE_SPINNER_CODEC);
@@ -664,6 +672,7 @@ public class MainActivity extends Activity implements Scrcpy.ServiceCallbacks, S
             final View homeButton = findViewById(R.id.home_button);
             final View appswitchButton = findViewById(R.id.appswitch_button);
             final View powerButton = findViewById(R.id.power_button);
+            final Button screenPowerButton = findViewById(R.id.screen_power_button);
 
             if (backButton != null) {
                 backButton.setOnClickListener(v -> scrcpy.sendKeyevent(KeyEvent.KEYCODE_BACK));
@@ -677,7 +686,21 @@ public class MainActivity extends Activity implements Scrcpy.ServiceCallbacks, S
             if (powerButton != null) {
                 powerButton.setOnClickListener(v -> scrcpy.sendKeyevent(KeyEvent.KEYCODE_POWER));
             }
+            if (screenPowerButton != null) {
+                updateScreenPowerButtonText(screenPowerButton);
+                screenPowerButton.setOnClickListener(v -> {
+                    boolean turnOn = remoteScreenOff;
+                    if (scrcpy.setDisplayPower(turnOn)) {
+                        remoteScreenOff = !turnOn;
+                        updateScreenPowerButtonText(screenPowerButton);
+                    }
+                });
+            }
         }
+    }
+
+    private void updateScreenPowerButtonText(Button button) {
+        button.setText(remoteScreenOff ? R.string.screen_on_label : R.string.screen_off_label);
     }
 
     private void setSpinner(final int textArrayOptionResId, final int textViewResId, final String preferenceId) {
@@ -825,9 +848,11 @@ public class MainActivity extends Activity implements Scrcpy.ServiceCallbacks, S
         Switch a_Switch0 = findViewById(R.id.switch0);
         Switch a_Switch1 = findViewById(R.id.switch1);
         Switch audioEnableSwitch = findViewById(R.id.switch_audio_enable);
+        Switch screenOffSwitch = findViewById(R.id.switch_screen_off_on_connect);
         PreUtils.put(context, Constant.CONTROL_NO, a_Switch0.isChecked());
         PreUtils.put(context, Constant.CONTROL_NAV, a_Switch1.isChecked());
         PreUtils.put(context, Constant.AUDIO_FORWARD, audioEnableSwitch.isChecked());
+        PreUtils.put(context, Constant.TURN_SCREEN_OFF_ON_CONNECT, screenOffSwitch.isChecked());
 
         String resolutionValue = getResources().getStringArray(R.array.options_resolution_values)[videoResolutionSpinner.getSelectedItemPosition()];
         autoResolutionEnabled = videoResolutionSpinner.getSelectedItemPosition() == Constant.RESOLUTION_AUTO_INDEX
@@ -1616,6 +1641,21 @@ public class MainActivity extends Activity implements Scrcpy.ServiceCallbacks, S
         Dialog.closeDialogs();
         if (autoResolutionEnabled && resolutionLimitSource != null) {
             Toast.makeText(context, formatActiveStreamResolutionMessage(), Toast.LENGTH_LONG).show();
+        }
+        // Optionally turn the remote (device B) screen off shortly after the
+        // session is up; mirroring/control keep running.
+        if (!remoteScreenOff && !autoScreenOffApplied && scrcpy != null
+                && PreUtils.get(context, Constant.TURN_SCREEN_OFF_ON_CONNECT, false)) {
+            autoScreenOffApplied = true;
+            ThreadUtils.postDelayed(() -> {
+                if (scrcpy != null && !remoteScreenOff && scrcpy.setDisplayPower(false)) {
+                    remoteScreenOff = true;
+                    Button screenPowerButton = findViewById(R.id.screen_power_button);
+                    if (screenPowerButton != null) {
+                        updateScreenPowerButtonText(screenPowerButton);
+                    }
+                }
+            }, 1000);
         }
     }
 

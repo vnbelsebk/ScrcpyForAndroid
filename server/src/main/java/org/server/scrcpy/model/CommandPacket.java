@@ -74,7 +74,10 @@ public class CommandPacket extends MediaPacket<CommandPacket> {
 
     public enum CmdType {
 
-        JSON_EXTRA_CMD((byte) 0), VIDEO_NEW_KEY_FRAME((byte) 1);
+        JSON_EXTRA_CMD((byte) 0), VIDEO_NEW_KEY_FRAME((byte) 1),
+        // Turn the remote (device B) physical screen on/off while mirroring
+        // keeps running. Payload: 1 byte, 1 = on, 0 = off.
+        SET_DISPLAY_POWER((byte) 2);
 
         private byte type;
 

@@ -52,6 +52,9 @@
     <string name="switch0">Viewing mode (no control)</string>
     <string name="switch1">Bottom control button (back button)</string>
     <string name="switch_audio">Enable audio forwarding</string>
+    <string name="switch_screen_off_on_connect">Turn off remote screen on connect</string>
+    <string name="screen_off_label">Screen off</string>
+    <string name="screen_on_label">Screen on</string>
 
     <string name="connect_tips">Tips: You need to enable wireless debugging on your phone\n\t\tReset adb port command: adb tcpip 5555</string>
     <string name="please_wait">Connecting …</string>

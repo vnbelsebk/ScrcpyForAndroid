@@ -2,11 +2,14 @@ package org.server.scrcpy;
 
 import org.server.scrcpy.device.Point;
 import android.os.Build;
+import android.os.IBinder;
 import android.os.RemoteException;
 import android.view.IRotationWatcher;
 import android.view.InputEvent;
 
+import org.server.scrcpy.wrappers.DisplayControl;
 import org.server.scrcpy.wrappers.ServiceManager;
+import org.server.scrcpy.wrappers.SurfaceControl;
 
 public final class Device {
 
@@ -110,6 +113,58 @@ public final class Device {
 
     public boolean isScreenOn() {
         return ServiceManager.getPowerManager().isScreenOn();
+    }
+
+    /**
+     * Turn the physical screen on/off without putting the device to sleep,
+     * so mirroring and input injection keep working while the screen is dark
+     * (same mechanism as Genymobile/scrcpy --turn-screen-off).
+     */
+    public boolean setDisplayPower(boolean on) {
+        boolean applyToMultiPhysicalDisplays = Build.VERSION.SDK_INT >= 29; // Android 10
+
+        if (applyToMultiPhysicalDisplays
+                && Build.VERSION.SDK_INT >= 34 // Android 14
+                && Build.BRAND.equalsIgnoreCase("honor")
+                && SurfaceControl.hasGetBuildInDisplayMethod()) {
+            // Workaround for Honor devices with Android 14:
+            //  - <https://github.com/Genymobile/scrcpy/issues/4823>
+            //  - <https://github.com/Genymobile/scrcpy/issues/4943>
+            applyToMultiPhysicalDisplays = false;
+        }
+
+        int mode = on ? SurfaceControl.POWER_MODE_NORMAL : SurfaceControl.POWER_MODE_OFF;
+        boolean result;
+        if (applyToMultiPhysicalDisplays) {
+            // On Android 14, these internal methods have been moved to DisplayControl
+            boolean useDisplayControl =
+                    Build.VERSION.SDK_INT >= 34 && !SurfaceControl.hasGetPhysicalDisplayIdsMethod();
+
+            // Change the power mode for all physical displays
+            long[] physicalDisplayIds = useDisplayControl ? DisplayControl.getPhysicalDisplayIds() : SurfaceControl.getPhysicalDisplayIds();
+            if (physicalDisplayIds == null) {
+                Ln.e("Could not get physical display ids");
+                return false;
+            }
+
+            boolean allOk = true;
+            for (long physicalDisplayId : physicalDisplayIds) {
+                IBinder binder = useDisplayControl ? DisplayControl.getPhysicalDisplayToken(
+                        physicalDisplayId) : SurfaceControl.getPhysicalDisplayToken(physicalDisplayId);
+                allOk &= SurfaceControl.setDisplayPowerMode(binder, mode);
+            }
+            result = allOk;
+        } else {
+            // Older Android versions, only 1 display
+            IBinder d = SurfaceControl.getBuiltInDisplay();
+            if (d == null) {
+                Ln.e("Could not get built-in display");
+                return false;
+            }
+            result = SurfaceControl.setDisplayPowerMode(d, mode);
+        }
+        Ln.i("setDisplayPower on=" + on + " result=" + result);
+        return result;
     }
 
     public void registerRotationWatcher(IRotationWatcher rotationWatcher) {

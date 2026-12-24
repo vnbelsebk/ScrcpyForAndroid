@@ -42,6 +42,9 @@ public class EventController {
     private float then;
     private boolean hit = false;
     private boolean proximity = false;
+    // True while the physical screen is intentionally turned off by the client
+    // (SET_DISPLAY_POWER off) but the device stays awake and controllable.
+    private volatile boolean displayOffByUs = false;
 
     public EventController(Device device, DroidConnection connection, ScreenEncoder screenEncoder) {
         this.device = device;
@@ -101,7 +104,10 @@ public class EventController {
             }
         } else {
             int action = buffer[0];
-            if (action == MotionEvent.ACTION_UP && (!device.isScreenOn() || proximity)) {
+            // While the screen is intentionally off (displayOffByUs), touches must
+            // be injected normally instead of being eaten by the double-tap-to-wake
+            // detection below.
+            if (action == MotionEvent.ACTION_UP && ((!device.isScreenOn() && !displayOffByUs) || proximity)) {
                 if (hit) {
                     if (now - then < 250) {
                         then = 0;
@@ -147,6 +153,18 @@ public class EventController {
             case VIDEO_NEW_KEY_FRAME:
                 screenEncoder.asyncRequestKeyFrame();
                 break;
+            case SET_DISPLAY_POWER:
+                // Payload: 1 byte, 1 = on, 0 = off
+                boolean on = commandPacket.data != null && commandPacket.data.length > 0
+                        && commandPacket.data[0] != 0;
+                boolean ok = device.setDisplayPower(on);
+                if (on) {
+                    displayOffByUs = false;
+                } else if (ok) {
+                    displayOffByUs = true;
+                }
+                Ln.i("SET_DISPLAY_POWER on=" + on + " ok=" + ok);
+                break;
         }
     }
 
@@ -154,22 +172,30 @@ public class EventController {
         // on start, turn screen on
         turnScreenOn();
 
-        while (true) {
-            //           handleEvent();
-            MediaPacket mediaPacket = connection.NewReceiveEvent();
-            try {
-                if (mediaPacket != null) {
-                    switch (mediaPacket.type) {
-                        case CONTROL:
-                            injectControlEvenv(((ControlPacket) mediaPacket).data);
-                            break;
-                        case COMMAND:
-                            extraCommand((CommandPacket) mediaPacket);
-                            break;
+        try {
+            while (true) {
+                //           handleEvent();
+                MediaPacket mediaPacket = connection.NewReceiveEvent();
+                try {
+                    if (mediaPacket != null) {
+                        switch (mediaPacket.type) {
+                            case CONTROL:
+                                injectControlEvenv(((ControlPacket) mediaPacket).data);
+                                break;
+                            case COMMAND:
+                                extraCommand((CommandPacket) mediaPacket);
+                                break;
+                        }
                     }
+                } catch (Exception e) {
+                    Log.e("Scrcpy", "error : " + e);
                 }
-            } catch (Exception e) {
-                Log.e("Scrcpy", "error : " + e);
+            }
+        } finally {
+            // Never leave device B with a dark screen after the session ends
+            if (displayOffByUs) {
+                displayOffByUs = false;
+                device.setDisplayPower(true);
             }
         }
     }
